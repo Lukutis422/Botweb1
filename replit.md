@@ -36,4 +36,8 @@ Two endpoints implementing the Discord bot's `WebCreatorModal` flow, plus view +
 
 The Anthropic SDK uses Replit AI Integrations env vars (`AI_INTEGRATIONS_ANTHROPIC_BASE_URL`, `AI_INTEGRATIONS_ANTHROPIC_API_KEY`) — auto-provisioned, no user API key.
 
+## Discord bot (`bot/bot.py`)
+
+`discord.py` bot exposing the `/webcreator` slash command. Opens a modal, sends the prompt to `POST /api/generate`, then forwards the returned HTML to `POST /api/upload`, and DMs the user the view + edit URLs. Run by the `Discord Bot` workflow (`python bot/bot.py`). Requires `DISCORD_BOT_TOKEN` secret. Optional `WEBCREATOR_API_BASE` env var (defaults to `http://localhost:80/api` for local dev — set to your published `https://<app>.replit.app/api` if running the bot off-Replit).
+
 See the `pnpm-workspace` skill for workspace structure, TypeScript setup, and package details.
