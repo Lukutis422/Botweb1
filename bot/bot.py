@@ -17,6 +17,7 @@ GENERATE_URL = f"{API_BASE}/generate"
 UPLOAD_URL = f"{API_BASE}/upload"
 IMAGINE_URL = f"{API_BASE}/imagine"
 BOTCODE_URL = f"{API_BASE}/botcode"
+SERVERPLAN_URL = f"{API_BASE}/serverplan"
 
 REQUEST_TIMEOUT = aiohttp.ClientTimeout(total=60 * 60)
 
@@ -215,6 +216,99 @@ async def botcreator_cmd(interaction: discord.Interaction):
     await interaction.response.send_modal(BotCreatorModal())
 
 
+class ServerAiModal(Modal, title="serverai"):
+    prompt_input: TextInput = TextInput(
+        label="describe the server",
+        style=discord.TextStyle.paragraph,
+        placeholder="e.g. a cozy gaming community for indie devs with feedback, showcase, dev-chat",
+        min_length=3,
+        max_length=1000,
+        required=True,
+    )
+
+    async def on_submit(self, interaction: discord.Interaction):
+        if interaction.guild is None:
+            await interaction.response.send_message("run this command inside a server.", ephemeral=True)
+            return
+        me = interaction.guild.me
+        if not me.guild_permissions.manage_channels or not me.guild_permissions.manage_roles:
+            await interaction.response.send_message(
+                "i need **Manage Channels** and **Manage Roles** permissions in this server.",
+                ephemeral=True,
+            )
+            return
+        await interaction.response.send_message(
+            embed=discord.Embed(title="building server", description="planning structure…", color=discord.Color.blue()),
+            ephemeral=True,
+        )
+        asyncio.create_task(self._process(interaction, self.prompt_input.value))
+
+    async def _process(self, interaction: discord.Interaction, prompt: str):
+        guild = interaction.guild
+        try:
+            async with aiohttp.ClientSession(timeout=REQUEST_TIMEOUT) as session:
+                async with session.post(
+                    SERVERPLAN_URL, data=prompt.encode("utf-8"),
+                    headers={"Content-Type": "text/plain; charset=utf-8"},
+                ) as r:
+                    if r.status != 200:
+                        raise RuntimeError(f"serverplan HTTP {r.status}")
+                    plan = await r.json()
+
+            roles_created = 0
+            for role in plan.get("roles", []):
+                try:
+                    color_hex = role.get("color", "#99AAB5").lstrip("#")
+                    color = discord.Color(int(color_hex, 16))
+                    await guild.create_role(name=role["name"], color=color, hoist=bool(role.get("hoist", False)))
+                    roles_created += 1
+                except Exception:
+                    logger.exception("failed to create role %s", role)
+
+            categories_created = 0
+            channels_created = 0
+            for cat in plan.get("categories", []):
+                try:
+                    category = await guild.create_category(name=cat["name"])
+                    categories_created += 1
+                except Exception:
+                    logger.exception("failed to create category %s", cat)
+                    continue
+                for ch in cat.get("channels", []):
+                    try:
+                        ch_type = (ch.get("type") or "text").lower()
+                        if ch_type == "voice":
+                            await guild.create_voice_channel(name=ch["name"], category=category)
+                        else:
+                            await guild.create_text_channel(
+                                name=ch["name"], category=category, topic=ch.get("topic") or None,
+                            )
+                        channels_created += 1
+                    except Exception:
+                        logger.exception("failed to create channel %s", ch)
+
+            done = discord.Embed(
+                title="server built",
+                description=(
+                    f"**{plan.get('name', 'server')}**\n"
+                    f"created {categories_created} categories, {channels_created} channels, {roles_created} roles."
+                ),
+                color=discord.Color.green(),
+            )
+            await interaction.edit_original_response(embed=done)
+        except Exception as e:
+            logger.exception("serverai failed: %s", e)
+            try:
+                await interaction.edit_original_response(embed=_err_embed())
+            except Exception:
+                pass
+
+
+@tree.command(name="serverai", description="Build a Discord server structure from a description")
+async def serverai_cmd(interaction: discord.Interaction):
+    await interaction.response.send_modal(ServerAiModal())
+
+
 @tree.command(name="cleardm", description="Clear my messages in our DM")
 async def cleardm_cmd(interaction: discord.Interaction):
     await interaction.response.send_message("clearing…", ephemeral=True)
@@ -240,6 +334,7 @@ async def help_cmd(interaction: discord.Interaction):
     embed.add_field(name="/webcreator", value="generate a website from a text description", inline=False)
     embed.add_field(name="/imagine", value="generate an image from a text description", inline=False)
     embed.add_field(name="/botcreator", value="generate discord bot code from a description", inline=False)
+    embed.add_field(name="/serverai", value="build a discord server structure from a description (server only)", inline=False)
     embed.add_field(name="/cleardm", value="clear my messages in our dm", inline=False)
     embed.add_field(name="/help", value="show this list", inline=False)
     embed.set_footer(text="results are sent to your dms — make sure dms are open.")

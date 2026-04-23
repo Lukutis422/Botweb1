@@ -78,4 +78,50 @@ router.post("/botcode", async (req: Request, res: Response) => {
   }
 });
 
+const SERVERPLAN_SYSTEM = `You design Discord server structures.
+Given a description, output ONLY valid JSON (no prose, no code fences) matching this schema:
+{
+  "name": "string (server name, max 90 chars)",
+  "roles": [{ "name": "string", "color": "#RRGGBB", "hoist": boolean }],
+  "categories": [
+    {
+      "name": "string (with leading emoji if fitting)",
+      "channels": [
+        { "name": "string-with-dashes (with leading emoji if fitting)", "type": "text" | "voice", "topic": "string (optional, text only)" }
+      ]
+    }
+  ]
+}
+Rules:
+- 3-7 categories, each with 2-6 channels.
+- 3-8 roles, ordered from highest to lowest power; do NOT include @everyone.
+- Use relevant emojis in category and channel names (e.g. "📢-announcements", "💬-general").
+- Channel names: lowercase, dashes, no spaces.
+- Keep it tasteful and consistent with the description's theme.`;
+
+router.post("/serverplan", async (req: Request, res: Response) => {
+  const prompt = bodyText(req).trim();
+  if (!prompt) {
+    res.status(400).type("text/plain").send("prompt required");
+    return;
+  }
+  try {
+    const message = await anthropic.messages.create({
+      model: "claude-sonnet-4-6",
+      max_tokens: 4096,
+      system: SERVERPLAN_SYSTEM,
+      messages: [{ role: "user", content: prompt }],
+    });
+    const block = message.content.find((b) => b.type === "text");
+    let text = block && block.type === "text" ? block.text.trim() : "";
+    const fence = text.match(/```(?:json)?\s*\n?([\s\S]*?)```/i);
+    if (fence && fence[1]) text = fence[1].trim();
+    const parsed = JSON.parse(text);
+    res.json(parsed);
+  } catch (err) {
+    req.log.error({ err }, "serverplan failed");
+    res.status(500).json({ error: "server plan generation failed" });
+  }
+});
+
 export default router;
