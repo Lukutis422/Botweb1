@@ -10,8 +10,19 @@ function genId(): string {
 }
 
 function publicBase(req: Request): string {
-  const proto = (req.headers["x-forwarded-proto"] as string)?.split(",")[0] || req.protocol;
-  const host = (req.headers["x-forwarded-host"] as string) || req.get("host") || "";
+  const envDomain = (process.env["PUBLIC_BASE_URL"] || "").trim();
+  if (envDomain) return envDomain.replace(/\/+$/, "");
+
+  const replitDomains = (process.env["REPLIT_DOMAINS"] || "").split(",")[0]?.trim();
+  if (replitDomains) return `https://${replitDomains}`;
+
+  const replitDev = (process.env["REPLIT_DEV_DOMAIN"] || "").trim();
+  if (replitDev) return `https://${replitDev}`;
+
+  const xfProto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0];
+  const xfHost = req.headers["x-forwarded-host"] as string | undefined;
+  const proto = xfProto || req.protocol;
+  const host = xfHost || req.get("host") || "";
   return `${proto}://${host}`;
 }
 
